@@ -86,71 +86,71 @@ jobs:
         #  要执行的命令
         #done
 
-    deploy:
-      needs: build
-      if: github.ref == 'refs/heads/main'
-      runs-on: ubuntu-24.04
-      environment: production
-      env:
-        SSH_USER: ${{ vars.SERVER_USER }}
-        SSH_HOST: ${{ vars.SERVER_IP }}
-        DOCKERHUB_IMAGE: ${{ vars.DOCKERHUB_IMAGE }}
-        IMAGE_TAG: ${{ needs.build.outputs.tag }}
-        SSH_KEY: ${{ secrets.SSH_PRIVATE_KEY_HOMEWORK }}
-        SSH_HOST_KEY: ${{ secrets.SSH_KNOWN_HOSTS_HOMEWORK }}
+  deploy:
+    needs: build
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    environment: production
+    env:
+      SSH_USER: ${{ vars.SERVER_USER }}
+      SSH_HOST: ${{ vars.SERVER_IP }}
+      DOCKERHUB_IMAGE: ${{ vars.DOCKERHUB_IMAGE }}
+      IMAGE_TAG: ${{ needs.build.outputs.tag }}
+      SSH_KEY: ${{ secrets.SSH_PRIVATE_KEY_HOMEWORK }}
+      SSH_HOST_KEY: ${{ secrets.SSH_KNOWN_HOSTS_HOMEWORK }}
 
-      steps:
-        - name: Checkout #下载已提交的项目代码到Runner的临时服务器
-          uses: actions/checkout@v7
+    steps:
+      - name: Checkout #下载已提交的项目代码到Runner的临时服务器
+        uses: actions/checkout@v7
 
-        - name: Set up SSH
-          run: |
-            install -d -m 700 ~/.ssh
-            (umask 077; printf '%s\n' "$SSH_KEY" > ~/.ssh/id_ed25519)
-            printf '%s
-            \n' "$SSH_HOST_KEY" > ~/.ssh/known_hosts
-          # 在 Runner临时服务器上创建 .ssh 文件（如果已经有了且权限相同，则不会覆盖）；ssh 并不是一个初始服务器就存在的文件
-          # umask 表示（设置新建文件和目录时）需要屏蔽掉的权限
+      - name: Set up SSH
+        run: |
+          install -d -m 700 ~/.ssh
+          (umask 077; printf '%s\n' "$SSH_KEY" > ~/.ssh/id_ed25519)
+          printf '%s
+          \n' "$SSH_HOST_KEY" > ~/.ssh/known_hosts
+        # 在 Runner临时服务器上创建 .ssh 文件（如果已经有了且权限相同，则不会覆盖）；ssh 并不是一个初始服务器就存在的文件
+        # umask 表示（设置新建文件和目录时）需要屏蔽掉的权限
 
-        - name: Deploy to server
-          run: |
-            remote="$SSH_USER@$SSH_HOST"
-            release="release/$IMAGE_TAG"
-            printf 'DOCKERHUB_IMAGE=%s\nIMAGE_TAG=%s\n' "$DOCKERHUB_IMAGE" "$IMAGE_TAG" > images.env
-            ssh -o batchmode=yes "$remote" "test -s ~/homework/.env && mkdir -p ~/homework/$release"
-            
-            scp -B compose.yml images.env "$remote:homework/$release/"
-            ssh -o batchmode=yes "$remote" "cd ~/homework/$release && sh -se" << 'REMOTE'
-            set -eu
-            dc() {
-              docker compose --env-file ../../.env --env-file images.env "$@";
-            }
-            dc config -q
-            dc pull
-            dc up -d --wait --wait-timeout 300
-            ln -sfn "$PWD" ../../current
-            dc ps
-            REMOTE
+      - name: Deploy to server
+        run: |
+          remote="$SSH_USER@$SSH_HOST"
+          release="release/$IMAGE_TAG"
+          printf 'DOCKERHUB_IMAGE=%s\nIMAGE_TAG=%s\n' "$DOCKERHUB_IMAGE" "$IMAGE_TAG" > images.env
+          ssh -o batchmode=yes "$remote" "test -s ~/homework/.env && mkdir -p ~/homework/$release"
+          
+          scp -B compose.yml images.env "$remote:homework/$release/"
+          ssh -o batchmode=yes "$remote" "cd ~/homework/$release && sh -se" << 'REMOTE'
+          set -eu
+          dc() {
+            docker compose --env-file ../../.env --env-file images.env "$@";
+          }
+          dc config -q
+          dc pull
+          dc up -d --wait --wait-timeout 300
+          ln -sfn "$PWD" ../../current
+          dc ps
+          REMOTE
 
-          #在 Shell语法中，如果用到了双引号，不是因为它是字符串，而是因为里面一定有需要展开的变量
-          #-o 指定 SSH 配置选项; BatchMode=yes 启用批处理模式，禁用交互式提示
-          #test是执行判断条件的含义
-          #结尾的 REMOTE 是自定义的结束标记，可以换成其他名称，比如 EOF
-          #<<'REMOTE'，这是 Shell 中的 Here Document（Here 文档） 语法，它允许你将多行文本作为一条命令的标准输入
-          #set -eu 表示在脚本执行过程中，如果遇到任何错误或未定义的变量，都会立即终止脚本的执行
-          #dc(){} 定义了一个名为 dc 的函数，该函数接受一个或多个参数，并将它们传递给 docker compose 命令，同时使用 --env-file 参数指定两个环境变量文件
-          #$@ 是 Shell 中的特殊参数，代表 调用函数时 传入的所有位置参数，参数指的是：比如 up -d --wait --wait-timeout 300 这就是5个参数，这5个参数要出现在 函数方法体中 $@ 的位置
-          #dc 是 自定义函数名称
-          #scp = ssh + copy, 它本身就是 ssh的
-          #注意：-i 的作用是显式指定身份密钥文件的路径，而非开启私钥认证功能
-          #OpenSSH 客户端有默认的身份密钥搜索路径，常见的包括：
-          #~/.ssh/id_rsa
-          #~/.ssh/id_dsa
-          #~/.ssh/id_ecdsa
-          #~/.ssh/id_ed25519
-          #~/.ssh/id_xmss
-          #即使没有指定 -i，SSH 客户端也会尝试使用默认路径下的密钥进行身份认证，还可能尝试 SSH Agent 中的密钥
-          #scp -B -i ~/.ssh/id_ed25519 compose.yml images.env "$remote:homework/$release/" 等同于 scp -B compose.yml images.env "$remote:homework/$release/"
+        #在 Shell语法中，如果用到了双引号，不是因为它是字符串，而是因为里面一定有需要展开的变量
+        #-o 指定 SSH 配置选项; BatchMode=yes 启用批处理模式，禁用交互式提示
+        #test是执行判断条件的含义
+        #结尾的 REMOTE 是自定义的结束标记，可以换成其他名称，比如 EOF
+        #<<'REMOTE'，这是 Shell 中的 Here Document（Here 文档） 语法，它允许你将多行文本作为一条命令的标准输入
+        #set -eu 表示在脚本执行过程中，如果遇到任何错误或未定义的变量，都会立即终止脚本的执行
+        #dc(){} 定义了一个名为 dc 的函数，该函数接受一个或多个参数，并将它们传递给 docker compose 命令，同时使用 --env-file 参数指定两个环境变量文件
+        #$@ 是 Shell 中的特殊参数，代表 调用函数时 传入的所有位置参数，参数指的是：比如 up -d --wait --wait-timeout 300 这就是5个参数，这5个参数要出现在 函数方法体中 $@ 的位置
+        #dc 是 自定义函数名称
+        #scp = ssh + copy, 它本身就是 ssh的
+        #注意：-i 的作用是显式指定身份密钥文件的路径，而非开启私钥认证功能
+        #OpenSSH 客户端有默认的身份密钥搜索路径，常见的包括：
+        #~/.ssh/id_rsa
+        #~/.ssh/id_dsa
+        #~/.ssh/id_ecdsa
+        #~/.ssh/id_ed25519
+        #~/.ssh/id_xmss
+        #即使没有指定 -i，SSH 客户端也会尝试使用默认路径下的密钥进行身份认证，还可能尝试 SSH Agent 中的密钥
+        #scp -B -i ~/.ssh/id_ed25519 compose.yml images.env "$remote:homework/$release/" 等同于 scp -B compose.yml images.env "$remote:homework/$release/"
 
 
 
