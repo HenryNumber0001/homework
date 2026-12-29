@@ -9,9 +9,12 @@ FROM maven:3.9-eclipse-temurin-21 AS backend-build
 WORKDIR /src
 #当前构建阶段的默认工作目录，即，文件系统被构建到当前阶段性镜像的 /src目录下
 
-COPY /backend /backend
-#左边的 backend 不是你Macbook上的 /backend，而是已经被下载到 Runner运行的临时服务器的 /backend目录下
-#右边的 /src/backend 是阶段性镜像中的目录，不是 Runner临时服务器上的目录
+COPY backend/ backend/
+#左边的 backend 不是你Macbook上的 /backend，而是已经被下载到 Runner运行的临时服务器的 homework/backend目录下
+#右边的 /src/backend/ 是阶段性镜像中的目录，不是 Runner临时服务器上的目录
+#记住一个规则：
+#左边的相对路径以 Build Context 为基准
+#右边的相对路径以 WORKDIR 为基准
 
 RUN --mount=type=cache,target=/root/.m2 mvn -B -f backend/pom.xml package
 #这是在执行 编译+测试+打包 的过程，这一步从ci.yml转移到了Dockerfile中
@@ -46,7 +49,7 @@ COPY --from=backend-build /src/backend/web/web-app/target/web-app-*.jar /app/ser
 #此时的 api 既是阶段性镜像，也是最终镜像，因为要 build的就是它
 
 FROM java-runtime AS admin
-COPY --from=backend-build /src/backend/web/web-app/target/web-admin-*.jar /app/service.jar
+COPY --from=backend-build /src/backend/web/web-admin/target/web-admin-*.jar /app/service.jar
 #注意：此service.jar 在 admin镜像里，因此不会和 api镜像里的 service.jar重复命名
 #之所以要这样写，是为了不重复写两次 eclipse-temurin:21-jre-jammy的阶段性构建
 

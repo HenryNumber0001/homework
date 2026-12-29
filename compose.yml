@@ -73,7 +73,7 @@ services:
     image: ${DOCKERHUB_IMAGE:?missing Docker Hub repository}:admin-${IMAGE_TAG:?missing image tag}
     restart: unless-stopped
     depends_on:
-      api: {condition: service_healthy}
+      app: {condition: service_healthy}
     environment:
       <<: *backend-env
       FLYWAY_ENABLED: "false"
@@ -95,7 +95,7 @@ services:
     image: ${DOCKERHUB_IMAGE:?missing Docker Hub repository}:nginx-${IMAGE_TAG:?missing image tag}
     restart: unless-stopped
     depends_on:
-      api: {condition: service_healthy}
+      app: {condition: service_healthy}
       admin: {condition: service_healthy}
     ports:
       - "${WEB_BIND_ADDRESS:-127.0.0.1}:18080:80"
