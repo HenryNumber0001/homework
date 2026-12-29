@@ -31,7 +31,9 @@ export function useLearningHeartbeat() {
     const intervalId = window.setInterval(() => {
       const recentlyActive =
         Date.now() - lastActivityAt.current < ACTIVE_WINDOW_MS
-      if (document.visibilityState !== 'visible' || !recentlyActive) return
+      if (document.visibilityState !== 'visible' || !recentlyActive) {
+        return;
+      }
 
       void apiRequest<void>({
         url: '/app/learning-activity/heartbeat',

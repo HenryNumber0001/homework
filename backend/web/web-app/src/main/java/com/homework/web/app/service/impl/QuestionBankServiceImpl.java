@@ -176,9 +176,18 @@ public class QuestionBankServiceImpl extends ServiceImpl<QuestionBankMapper, Que
 
         //妙哉啊！把categoryModuleList中的每一个categoryModule，作为参数，通过map()传入到方法体：this.toModuleVO(categoryModule) 中
         //这样就能实现 跨类型转换了
-        List<CategoryModuleVO> categoryModuleVOs = categoryModuleList.stream()
-                .map(categoryModule -> this.toModuleVo(categoryModule))
-                .collect(Collectors.toList());
+//        List<CategoryModuleVO> categoryModuleVOs = categoryModuleList.stream()
+//                .map(categoryModule -> this.toModuleVo(categoryModule))
+//                .collect(Collectors.toList());
+
+        List<CategoryModuleVO> categoryModuleVOs = new ArrayList<>();
+        for(CategoryModule categoryModule : categoryModuleList) {
+            CategoryModuleVO vo = new CategoryModuleVO();
+            vo.setId(categoryModule.getId());
+            vo.setModuleName(categoryModule.getModuleName());
+            vo.setSortOrder(categoryModule.getSortOrder());
+            categoryModuleVOs.add(vo);
+        }
 
         return categoryModuleVOs;
 
@@ -272,13 +281,13 @@ public class QuestionBankServiceImpl extends ServiceImpl<QuestionBankMapper, Que
         }
     }
 
-    private CategoryModuleVO toModuleVo(CategoryModule entity) {
-        CategoryModuleVO vo = new CategoryModuleVO();
-        vo.setId(entity.getId());
-        vo.setModuleName(entity.getModuleName());
-        vo.setSortOrder(entity.getSortOrder());
-        return vo;
-    }
+//    private CategoryModuleVO toModuleVo(CategoryModule entity) {
+//        CategoryModuleVO vo = new CategoryModuleVO();
+//        vo.setId(entity.getId());
+//        vo.setModuleName(entity.getModuleName());
+//        vo.setSortOrder(entity.getSortOrder());
+//        return vo;
+//    }
 
     private CategorySubModuleVO toSubModuleVO(CategorySubModule entity) {
         CategorySubModuleVO vo = new CategorySubModuleVO();

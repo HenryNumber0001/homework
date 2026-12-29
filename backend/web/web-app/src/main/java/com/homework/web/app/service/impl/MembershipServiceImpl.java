@@ -34,6 +34,13 @@ import org.springframework.util.StringUtils;
 @RequiredArgsConstructor
 public class MembershipServiceImpl implements MembershipService {
 
+    //这里的 static 就表示 这是 类级别的固定常量，不是 对象状态。
+    //因为“31 天算一个月”和“最多 12 个月”是整个服务共同遵守的业务规则，不会因某个服务对象不同而变化。
+    //因此没必要让每个对象都保存一份。
+    /*
+    即使去掉 static，第 122 行通常仍然可以正常编译和运行，但它会变成“每个对象自己的字段”，语义不准确。
+    虽然 Spring 的 @Service 默认一般是单例，实际内存差异很小，但写成 private static final 能明确表达：这是类级别的固定常量，不是对象状态。
+     */
     private static final String DEFAULT_CURRENCY = "CNY";
     private static final int DIFF_UPGRADE_DAYS_PER_MONTH = 31;
     private static final int MAX_DIFF_UPGRADE_MONTHS = 12;

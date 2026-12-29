@@ -4,6 +4,7 @@ import { getConfiguredOAuthProviders, startOAuth } from '@/features/auth/oauth'
 import type { OAuthProvider } from '@/features/auth/types'
 import { cn } from '@/shared/lib/cn'
 
+// 用 provider 标识查找按钮文案，Record 要求每个支持的平台都有对应文案。
 const providerNames: Record<OAuthProvider, string> = {
   google: '使用 Google 继续',
   apple: '使用 Apple 继续',
@@ -11,19 +12,22 @@ const providerNames: Record<OAuthProvider, string> = {
   qq: '使用 QQ 继续',
 }
 
+// 父页面从 Turnstile 拿到令牌，再传给第三方登录入口。
 interface OAuthButtonsProps {
   turnstileToken: string
   className?: string
 }
 
+// 登录页和注册页共用这组按钮，授权地址和跳转逻辑由 oauth.ts 管理。
 export function OAuthButtons({ turnstileToken, className }: OAuthButtonsProps) {
+  // 总开关打开且平台配置齐全时，该平台才会进入列表。列表为空就隐藏整块入口。
   const providers = useMemo(() => getConfiguredOAuthProviders(), [])
   if (providers.length === 0) return null
 
   return (
     <div className={cn('mt-6 space-y-3', className)}>
       <div
-        className="flex items-center gap-3 pb-3 text-xs font-medium text-placeholder"
+        className="flex items-center gap-3 pb-3 text-xs font-medium text-white"
         role="separator"
       >
         <span className="h-px flex-1 bg-line" />
@@ -31,6 +35,7 @@ export function OAuthButtons({ turnstileToken, className }: OAuthButtonsProps) {
         <span className="h-px flex-1 bg-line" />
       </div>
       <div className="grid grid-cols-1 gap-3">
+        {/* 拿到人机验证令牌后才允许发起授权。startOAuth 会保存回调所需的数据。 */}
         {providers.map((provider) => (
           <Button
             key={provider}
@@ -50,6 +55,7 @@ export function OAuthButtons({ turnstileToken, className }: OAuthButtonsProps) {
   )
 }
 
+// 按平台渲染装饰图标，按钮旁的文字已提供可访问名称。
 function ProviderIcon({ provider }: { provider: OAuthProvider }) {
   if (provider === 'google') {
     return (

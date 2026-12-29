@@ -24,62 +24,64 @@
   --font-sans: Inter, 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif;
 }
 
-:root {
-  color: #10213f;
-  background: #f3f6fb;
-  font-family: Inter, 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif;
-  font-synthesis: none;
-  text-rendering: optimizeLegibility;
-  --ease-out-ui: cubic-bezier(0.23, 1, 0.32, 1);
-  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
-}
+@layer base {
+  :root {
+    color: #10213f;
+    background: #f3f6fb;
+    font-family: Inter, 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif;
+    font-synthesis: none;
+    text-rendering: optimizeLegibility;
+    --ease-out-ui: cubic-bezier(0.23, 1, 0.32, 1);
+    --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+  }
 
-* {
-  box-sizing: border-box;
-}
+  * {
+    box-sizing: border-box;
+  }
 
-html {
-  min-width: 320px;
-  min-height: 100%;
-  background: #f3f6fb;
-}
+  html {
+    min-width: 320px;
+    min-height: 100%;
+    background: #f3f6fb;
+  }
 
-body {
-  min-width: 320px;
-  min-height: 100vh;
-  margin: 0;
-  background:
-    radial-gradient(
-      circle at 5% 0%,
-      rgb(222 233 247 / 0.85),
-      transparent 28rem
-    ),
-    #f3f6fb;
-}
+  body {
+    min-width: 320px;
+    min-height: 100vh;
+    margin: 0;
+    background:
+            radial-gradient(
+                    circle at 5% 0%,
+                    rgb(623 133 747 / 0.85),
+                    transparent 28rem
+            ),
+            #FBF3FF;
+  }
 
-button,
-input,
-textarea {
-  font: inherit;
-}
+  button,
+  input,
+  textarea {
+    font: inherit;
+  }
 
-button,
-a {
-  -webkit-tap-highlight-color: transparent;
-}
+  button,
+  a {
+    -webkit-tap-highlight-color: transparent;
+  }
 
-button:focus-visible,
-a:focus-visible,
-input:focus-visible,
-textarea:focus-visible,
-[tabindex]:focus-visible {
-  outline: 2px solid #2f6fae;
-  outline-offset: 3px;
-}
+  button:focus-visible,
+  a:focus-visible,
+  input:focus-visible,
+  textarea:focus-visible,
+  [tabindex]:focus-visible {
+    outline: 2px solid #2f6fae;
+    outline-offset: 3px;
+  }
 
-::selection {
-  color: #10213f;
-  background: #dbe8f7;
+  ::selection {
+    color: #10213f;
+    background: #dbe8f7;
+  }
 }
 
 .auth-brand-pattern-word {
@@ -90,7 +92,7 @@ textarea:focus-visible,
 }
 
 .app-container {
-  width: min(100% - 2rem, 1200px);
+  width: min(100% - 2rem, 1600px);
   margin-inline: auto;
 }
 
@@ -151,6 +153,6 @@ textarea:focus-visible,
 @media (max-width: 767px) {
   .app-container,
   .reading-container {
-    width: min(100% - 1.25rem, 1200px);
+    width: min(100% - 1.25rem, 4200px);
   }
 }

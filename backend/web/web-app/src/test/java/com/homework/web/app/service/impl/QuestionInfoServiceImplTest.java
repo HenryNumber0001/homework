@@ -1,6 +1,5 @@
 package com.homework.web.app.service.impl;
 
-import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.homework.common.storage.CosReadUrlSigner;
 import com.homework.model.entity.*;
 import com.homework.model.enums.*;
@@ -21,7 +20,6 @@ import org.springframework.test.util.ReflectionTestUtils;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
-import java.util.Collections;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -587,21 +585,24 @@ class QuestionInfoServiceImplTest {
 
         /**
          * 你千万注意，ReflectionTestUtils.invokeMethod() 主要用在 单独测试某一个内部方法，特别是 私有方法
-         * 比如你想单独开一个单元测试，测试 saveOrUpdateLatestAnswer()，那么可以使用这个方法
+         * 比如你想单独开一个单元测试，测试 saveOrUpdateLatestAnswer()，那么可以使用这个方法，因为你没办法直接使用 service.saveOrUpdateLatestAnswer()
+         * 因为这是一个私有方法，你在测试方法里无法直接调用，所以只能用反射
          * 但是同样的，你在测试 getCertificateAnswer() 的方法中，不应该单独把它拿出来进行校验
          * 因为我们始终要秉持一个原则：java能自己执行的，真实的代码，我们就不应该单独为其配置mock环境 并且也不应该管它，程序会自动执行的
          * 在一个单元测试中，永远只有 被测试的方法 和 mock环境，一个 @Test 只能有一个被测试的方法，也就是 ACT的部分只能有一个 真实方法，就是被测试的方法
          * 所以在 getCertificateAnswer() 中，saveOrUpdateLatestAnswer() 不应该被单独拿出来测试，java会自动执行它的
          *
          * 至于说你如何保证 非主线测试 的准确性，也就是 本测试方法的主要目的是测返回值 CertificateAnswerPageVO，但还有一个支线任务是 保存 userQuestionAnswer 到 数据库表
-         * 首先，测试的准确性是通过 pass or fail 反馈的
+         * 其实这就涉及到 单元测试 的目的，就是 只测 结果，不测 过程
+         * 针对 非主线测试，可以使用 verify 去进行方法和参数的验证，也可以使用 assertEquals 去进行验证
+         * 但也请注意，不论主线测试还是非主线测试，都不是只针对 Mock依赖进行测试，所以即便是非主线，你也依然可以用 assertEquals 去进行验证
+         * 也就是，有返回值的测返回值，没返回值的，测最终的执行动作
          * 其次，始终要秉持 java的真实代码 不能干预 的原则，你只需要确保 mock依赖方法执行了，并且传入的参数是你期望的，这就足够了
          * 还是那句话，普通真实代码的执行靠java，mock依赖方法和参数靠你手动把控，所以你就 verify mock依赖方法的指定参数传入后的执行情况就行
          */
 //        Long answerId = ReflectionTestUtils.invokeMethod(service, "saveOrUpdateLatestAnswer", existing);
 //        assertEquals(99L, answerId);
 //        verify(userQuestionAnswerMapper).restoreById(99L);
-
         //验证方法的返回值
         CertificateAnswerPageVO result = service.getCertificateAnswer(dto);
         assertEquals(22L, result.getQuestionId());
@@ -772,12 +773,11 @@ class QuestionInfoServiceImplTest {
          * 是否需要验证 Interview 分支没执行？通常不需要，因为 Certification 返回值的断言已经证明认证分支执行了。
          * 如果非常希望强调在执行A分支的时候，B分支不会执行，也可以增加一个 verify（而不是 stub）：verify(interviewQuestionInfoMapper, never()).selectList(any());
          *
-         * 2.关于 mapper.insert(),这个方法在生产代码里，一定要写返回值 int result，并判断是否为1，你之前的生产代码中，很多都没写返回值，那么就无法判断插入是否成功
-         * 3.关于 到底使用 BigDecimal.valueOf(Value) 还是 new BigDecimal("Value")
+
+         * 2.关于 到底使用 BigDecimal.valueOf(Value) 还是 new BigDecimal("Value")
          * 如果是生产代码，且是long/int，那么使用 BigDecimal.valueOf(Value)，如果是 double，优先使用 BigDecimal.valueOf(Value)
          * 如果是测试代码，且是 double 类型，使用 new BigDecimal("Value")，可以精确保留小数点后的位数，如果是 long/int，使用 BigDecimal.valueOf(Value)即可
          */
-
 
         CertificateQuestionInfo info = new CertificateQuestionInfo();
         info.setId(22L);
@@ -789,11 +789,11 @@ class QuestionInfoServiceImplTest {
         when(certificateQuestionInfoMapper.selectList(any())).thenReturn(List.of(info));
 
         /**
-         * 4.关于stub，这里很有说法：也就是 when()里面的方法中的参数，你确实是可以写 基本数据类型，但一定不能写 引用数据类型
+         * 3.关于stub，这里很有说法：也就是 when()里面的方法中的参数，你确实是可以写 基本数据类型，但一定不能写 引用数据类型
          * 因为实际代码执行过程中，它就不可能调用你自己准备的这个对象，因为引用数据类型都是有地址值的，地址值是一定不会相同的
          * 对于一些自己写的，比如 selectIncludingDeleted()方法，确实是可以输入基本数据类型，这没问题，但通常为了最大化通过环境，也会换成 any()
          *
-         * 5.由此引发一个问题，在生产代码中，连续两次使用了同一套方法：userQuestionAnswerMapper.selectCount(userAnswerQueryWrapper) 和 userQuestionAnswerMapper.selectCount(correctAnswerQueryWrapper);
+         * 4.由此引发一个问题，在生产代码中，连续两次使用了同一套方法：userQuestionAnswerMapper.selectCount(userAnswerQueryWrapper) 和 userQuestionAnswerMapper.selectCount(correctAnswerQueryWrapper);
          * 但是作为参数的 queryWrapper 你又没办法自己 new（因为地址值不同），那么如何用同一个方法的不同参数，模拟两个不同的返回值？
          * 答案就是：依旧是忽略 queryWrapper 这个参数，用 any() 代替，这样 stub 就还是使用同一个。然后在 thenReturn() 上做文章，也就是输入多个参数作为返回值
          * 这样就可以用来模拟使用顺序：第一次调用 stub，返回参数1；第二次调用 stub，返回参数2；
@@ -969,6 +969,7 @@ class QuestionInfoServiceImplTest {
          * 这是新知识点
          * 当你使用了 thenAnswer，既要设置字段，又要返回值，还要重复使用该方法多次的时候，不能像 thenReturn(value1,value2) 那样
          * 而是要写 thenAnswer(invocation -> {AiChatMessage1}).thenAnswer(invocation -> {AiChatMessage2}) [注意是 点，而非 逗号隔开]
+         * 即，重复几次这个方法，就写几个 thenAnswer（注意和 thenReturn 的区别）
          */
         when(aiChatMessageMapper.insert(any(AiChatMessage.class))).thenAnswer(invocation -> {
                     AiChatMessage firstMessage = invocation.getArgument(0);
@@ -982,7 +983,6 @@ class QuestionInfoServiceImplTest {
         /*
         还有一种写法，可以参考，拓展思路
         AiChatMessageSenderType senderType = message.getSenderType();
-
         if (senderType == AiChatMessageSenderType.USER) {
             message.setId(10L);
         } else if (senderType == AiChatMessageSenderType.AI) {
@@ -1025,7 +1025,7 @@ class QuestionInfoServiceImplTest {
         assertEquals("我想了解", captorMessageUser.getMessageContent());
         assertNull(captorMessageUser.getModelName());
         //下面这两组，在 verify中验证，意义不大，因为这都是你在 verify的 thenAnswer 中自己设置的，你再捕获他们没意义，必然相同
-        //但是我们在 thenAnswer 中自己设置，目的是为了在上面 993行，也就是该测试方法的返回值中必须要验证这个字段，然后进行验证，所以993行的验证是必要的
+        //但是我们在 thenAnswer 中自己设置，目的是为了在上面 995行，也就是该测试方法的返回值中必须要验证这个字段，然后进行验证，所以995行的验证是必要的
         assertEquals(createdTime, captorMessageUser.getCreatedTime());
         assertEquals(10L, captorMessageUser.getId());
 

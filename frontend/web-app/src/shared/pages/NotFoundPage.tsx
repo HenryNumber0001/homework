@@ -3,9 +3,9 @@ import { Button } from '@/shared/ui/Button'
 
 export function NotFoundPage() {
   return (
-    <main className="flex min-h-screen items-center justify-center px-5">
-      <section className="surface-card max-w-md p-8 text-center">
-        <p className="text-sm font-bold text-brand">404</p>
+    <main className="flex h-screen items-center justify-center px-5">
+      <section className="surface-card flex flex-col items-center justify-center w-5xl h-4/5 my-24 py-8 text-center">
+        <p className="text-8xl font-bold text-brand">404</p>
         <h1 className="mt-2 text-2xl font-extrabold">页面不存在</h1>
         <p className="mt-3 text-sm text-muted">
           这个地址可能已经失效，或者页面尚未开放。

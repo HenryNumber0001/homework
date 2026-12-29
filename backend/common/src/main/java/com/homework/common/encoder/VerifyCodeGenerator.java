@@ -8,9 +8,14 @@ import java.util.Base64;
 @Component
 public class VerifyCodeGenerator {
 
+    //SecureRandom 是 Java 提供的密码学安全随机数生成器（CSPRNG）, 使用密码学安全的随机数生成算法，其内部状态不能轻易被推断
+    //适用于验证码、Token、密钥等
     private final SecureRandom secureRandom = new SecureRandom();
 
     public String generateVerifyCode() {
+        //String.format() 是 Java 提供的字符串格式化方法
+        //语法：String.format(格式字符串, 参数); %：格式说明符的开始，0: 位数不足时，使用 0 填充，6: 最小输出宽度为 6，d: 将参数按照十进制整数格式输出
+        //6 表示最小宽度，不是最大宽度，但参数是一个0～999999的随机数，所以不会超过6位
         return String.format("%06d", secureRandom.nextInt(1_000_000));
     }
 

@@ -1,0 +1,112 @@
+name: homework
+
+# Both APIs use the same database and Tencent integrations.
+x-backend-env: &backend-env
+  DB_HOST: mysql
+  DB_NAME: home_work
+  DB_USERNAME: homework
+  DB_PASSWORD: ${DB_PASSWORD:?Please set DB_PASSWORD}
+  REDIS_HOST: redis
+  REDIS_PASSWORD: ${REDIS_PASSWORD:?set Redis password}
+  TENCENT_COS_REGION: ${TENCENT_COS_REGION:?set COS region}
+  TENCENT_COS_BUCKET: ${TENCENT_COS_BUCKET:?set COS bucket}
+  TENCENT_COS_SECRET_ID: ${TENCENT_COS_SECRET_ID:?set COS ID}
+  TENCENT_COS_SECRET_KEY: ${TENCENT_COS_SECRET_KEY:?set COS key}
+  TENCENT_SES_SECRET_ID: ${TENCENT_SES_SECRET_ID:?set SES ID}
+  TENCENT_SES_SECRET_KEY: ${TENCENT_SES_SECRET_KEY:?set SES key}
+  TENCENT_SES_FROM_EMAIL: ${TENCENT_SES_FROM_EMAIL:?set SES sender}
+  TENCENT_SES_TEMPLATE_ID: ${TENCENT_SES_TEMPLATE_ID:?set numeric SES template ID}
+
+services:
+  mysql:
+    image: mysql:8.4
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: home_work
+      MYSQL_USER: homework
+      MYSQL_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?set MySQL root password}
+    volumes:
+      - mysql-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "MYSQL_PWD=\"$$MYSQL_PASSWORD\" mysql --protocol=tcp -h 127.0.0.1 -u homework home_work -e 'SELECT 1'"]
+      interval: 5s
+      timeout: 4s
+      retries: 30
+      start_period: 30s
+
+  redis:
+    image: redis:7.4-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes", "--requirepass", "${REDIS_PASSWORD:?set Redis password}"]
+    environment:
+      REDISCLI_AUTH: ${REDIS_PASSWORD:?set Redis password}
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli ping | grep -qx PONG"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  app:
+    image: ${DOCKERHUB_IMAGE:?missing Docker Hub repository}:app-${IMAGE_TAG:?missing image tag}
+    restart: unless-stopped
+    depends_on:
+      mysql: {condition: service_healthy}
+      redis: {condition: service_healthy}
+    environment:
+      <<: *backend-env
+      FLYWAY_ENABLED: "true"
+
+      REDIS_HEALTH_ENABLED: "true"
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:?set app JWT key}
+      TURNSTILE_SECRET_KEY: ${TURNSTILE_SECRET_KEY:?set Turnstile secret}
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8080/actuator/health"]
+      interval: 5s
+      timeout: 4s
+      retries: 30
+      start_period: 30s
+
+  admin:
+    image: ${DOCKERHUB_IMAGE:?missing Docker Hub repository}:admin-${IMAGE_TAG:?missing image tag}
+    restart: unless-stopped
+    depends_on:
+      api: {condition: service_healthy}
+    environment:
+      <<: *backend-env
+      FLYWAY_ENABLED: "false"
+      ADMIN_JWT_SECRET_KEY: ${ADMIN_JWT_SECRET_KEY:?set admin JWT key}
+      ADMIN_SUPER_EMAIL: ${ADMIN_SUPER_EMAIL:-}
+      ADMIN_SUPER_PASSWORD: ${ADMIN_SUPER_PASSWORD:-}
+      ADMIN_PUBLIC_BASE_URL: ${ADMIN_PUBLIC_BASE_URL:-http://admin.homework.com/admin/invitation}
+      ADMIN_IMPORT_TEMP_DIR: /tmp/homework-imports
+    volumes:
+      - admin-imports:/tmp/homework-imports
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8081/actuator/health"]
+      interval: 5s
+      timeout: 4s
+      retries: 30
+      start_period: 30s
+
+  nginx:
+    image: ${DOCKERHUB_IMAGE:?missing Docker Hub repository}:nginx-${IMAGE_TAG:?missing image tag}
+    restart: unless-stopped
+    depends_on:
+      api: {condition: service_healthy}
+      admin: {condition: service_healthy}
+    ports:
+      - "${WEB_BIND_ADDRESS:-127.0.0.1}:18080:80"
+      - "${WEB_BIND_ADDRESS:-127.0.0.1}:18081:81"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1/ && wget -q -O /dev/null http://127.0.0.1:81/"]
+      interval: 5s
+      timeout: 3s
+      retries: 15
+
+volumes:
+  mysql-data:
+  redis-data:
+  admin-imports:

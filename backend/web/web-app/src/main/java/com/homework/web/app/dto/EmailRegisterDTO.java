@@ -7,8 +7,6 @@ import lombok.Data;
 
 @Data
 public class EmailRegisterDTO {
-
-
     @NotBlank
     @Email
     @Size(max = 50)

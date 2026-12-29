@@ -9,7 +9,7 @@ export function Input({
   return (
     <input
       className={cn(
-        'min-h-11 w-full rounded-xl border border-line bg-white px-3.5 text-sm text-ink placeholder:text-placeholder focus:border-accent focus:outline-none',
+        'min-h-11 w-full rounded-xl border bg-black px-3.5 text-sm text-white focus:outline-none',
         className,
       )}
       {...props}

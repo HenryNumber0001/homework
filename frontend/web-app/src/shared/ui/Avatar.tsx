@@ -8,7 +8,7 @@ interface AvatarProps {
 }
 
 export function Avatar({ src, name, className }: AvatarProps) {
-  const fallback = name?.trim().charAt(0).toUpperCase() || 'H'
+  const fallback = name?.trim().charAt(0).toUpperCase()
 
   return (
     <AvatarPrimitive.Root

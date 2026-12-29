@@ -15,7 +15,6 @@ public enum ResultCodeEnum {
     SYSTEM_ERROR(205, "系统异常"),
     REPEAT_SUBMIT(206, "重复提交"),
 
-
     APP_LOGIN_NOT_AUTH(501, "未登陆"),
     APP_LOGIN_EMAIL_EMPTY(502, "邮箱为空"),
     APP_LOGIN_EMAIL_EXIST(511,"邮箱已存在"),

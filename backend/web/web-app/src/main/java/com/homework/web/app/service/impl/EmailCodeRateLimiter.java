@@ -158,12 +158,7 @@ public class EmailCodeRateLimiter {
          *
          * setIfAbsent 的意思是：
          * 如果 Key 不存在：创建 Key，Value 设置为 "1"，同时设置过期时间；返回 true。
-         *
          * 如果 Key 已存在：不修改原来的 Value；返回 false。
-         *
-         * 为什么初始值是 1？
-         * 因为能够执行到这里的当前请求，
-         * 就是这个时间窗口内的第一次请求。
          */
         Boolean requestAllowed = stringRedisTemplate.opsForValue().setIfAbsent(key, "1", ttl);
         long requestCount; //计数器的 Key 保存的值，其实等价于请求次数：
@@ -173,18 +168,6 @@ public class EmailCodeRateLimiter {
             //既然是新的key，那么计数器就要重置，从1开始
             requestCount = 1;
         } else {
-            /**
-             * Key 已经存在，说明此前已经有请求。
-             * increment(key) 相当于 Redis 的：INCR key
-             *
-             * 假设原来的值是 "3"，
-             * 执行后 Redis 会把它改成 "4"，
-             * 并返回 Long 类型的 4。
-             *
-             * 虽然 StringRedisTemplate 存的是字符串，
-             * 但 Redis 可以对内容为数字的字符串执行 INCR。
-             */
-
             /*
             调用 Redis 的 INCR key 命令，将 key 的值原子地加 1，并返回加 1 之后的新值。
             INCR 的规则是：
@@ -193,8 +176,36 @@ public class EmailCodeRateLimiter {
             Key 存在但 Value 不是数字：报错
 
             increment(key) 返回的是 Long 类型的 key 的 value，是通过INCR将 字符串value 转换成 long类型的value
-            但是字符串类型的 value 依然被存储到了 redis 中的 value
-            只是 increment(key) 的返回值是 long 类型，即 incremented = long类型的 value（+1之后的）
+            但是字符串类型的 value 依然被存储到了 redis 中的 value，只是 increment(key) 的返回值是 long 类型
+             */
+
+            /**
+             * 这里要讲一个关于 redis 的重要提醒：
+             * set 和 setIfAbsent 对应的是 redis 中的 SET key 1 EX ttl 和 SET key 1 NX EX ttl
+             * 也就是说，它们都是插入键值对的语法，在插入数据这个层面，它们没有任何区别
+             * 你之前因为第一次接触这个语法是在 重复锁 这个概念中，所以你一直头脑简单的以为 setIfAbsent 只是为了设置 重复锁 的
+             * 实际上你想一想，设置重复锁的原理，不也是为了 检查是否需要插入 吗？
+             *
+             * 那么我讲这个是什么目的呢？
+             * 就是为了解释下面这一段：你之前的疑惑：这个 increment(key) 是从哪来的？
+             * 理解了上面的 setIfAbsent 定义，你就知道，increment的这个key，就是你 setIfAbsent 插入的这个 key
+             *
+             * 然后你会继续茅塞顿开的理解 checkLimit 方法不是依靠 long requestCount 来检查和控制尝试次数的，因为 requestCount 在每次 checkLimit 方法调用结束之后就会因为方法出栈而销毁
+             * checkLimit 检查依靠的是 key 的 value，这个value是写入到 redis 的，不会随着方法出栈而消失
+             *
+             * 你在没真正理解 setIfAbsent 作用之前，你可能会问，我 increment(key) 的key，还有value 都是从哪来的？
+             * 现在你知道了，你 increment 的就是当初通过 setIfAbsent 插入的 key 和 value = 1
+             * 也就是说，持续增长的是 value，然后通过把 value 赋值给 requestCount 来控制次数检查
+             * 所以才不会出现 方法出栈，requestCount 就失效的困境
+             *
+             * 顺带着提一下，那么为什么在 EmailCodeService 中 第180行，你没有使用 setIfAbsent 中的 resendKey 呢？
+             * 因为在 EmailCodeService这个业务中，你需要2个key，一个 resendKey 只用于计算 boolean，也就是你不需要它这个 key 的 value 做任何事情，你只需要用 setIfAbsent 判断 true/false
+             * 然后你会单独再重新 set 一个 redisKey 和 value 专门用于计算 attempt 的次数，这是一个新的键值对
+             * 所以才会给你一种错觉：setIfAbsent 没用，不实际参与到后续代码执行
+             *
+             * 另外，这两种写法都是正确的，只是数据结构的不同 (String/Hash) 而已：
+             * 1）opsForValue().increment(key) = opsForValue().increment(key, 1);   ->  INCR key
+             * 2）opsForHash().increment(redisKey, "attempt", 1);  -> HINCRBY redisKey attempt 1
              */
             Long incremented = stringRedisTemplate.opsForValue().increment(key);
             if(incremented == null){ //null 是一种特殊情况，为了保证安全和稳定性，把计数器设置到超过限制次数，最终让java报错
@@ -220,9 +231,7 @@ public class EmailCodeRateLimiter {
 
         // 尝试次数超过当前key的规定限制，报错
         if (requestCount > limit) {
-            throw new HomeworkException(
-                    ResultCodeEnum.EMAIL_CODE_RATE_LIMITED
-            );
+            throw new HomeworkException(ResultCodeEnum.EMAIL_CODE_RATE_LIMITED);
         }
     }
 

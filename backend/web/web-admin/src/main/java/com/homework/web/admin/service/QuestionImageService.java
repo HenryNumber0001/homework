@@ -38,7 +38,7 @@ public class QuestionImageService {
             throw new HomeworkException(ResultCodeEnum.PARAM_ERROR);
         }
         //得到后缀名称
-        String extension = switch (file.getContentType()) {
+        String extension = switch (file.getContentType()) { //file.contentType 就是 文件的扩展名
             case "image/jpeg" -> "jpg";
             case "image/png" -> "png";
             case "image/webp" -> "webp";
@@ -74,10 +74,10 @@ public class QuestionImageService {
 
         String previewUrl;
         try (InputStream inputStream = file.getInputStream()) { //打开输入流，结束后自动 close()
-            ObjectMetadata metadata = new ObjectMetadata();
 
+            ObjectMetadata metadata = new ObjectMetadata();
             metadata.setContentLength(file.getSize());
-            metadata.setContentType(file.getContentType());
+            metadata.setContentType(file.getContentType()); //file.contentType 就是 文件的扩展名
 
             //调用腾讯COS客户端，把前端传过来的图片的字节数、文件类型、objectKey存入指定的存储桶里的一个object中
             cosClient.putObject(new PutObjectRequest(

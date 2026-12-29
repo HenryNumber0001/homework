@@ -10,6 +10,7 @@ import { authToken } from '@/features/auth/token'
 import type { OAuthProvider } from '@/features/auth/types'
 import { getErrorMessage } from '@/shared/api/errors'
 
+// 路由参数是外部输入，用集合判断运行时拿到的平台名称是否受支持。
 const providerNames = new Set<OAuthProvider>([
   'google',
   'apple',
@@ -17,6 +18,7 @@ const providerNames = new Set<OAuthProvider>([
   'qq',
 ])
 
+// 第三方授权完成后进入此页，由本站后端处理授权码并签发本站 JWT。
 export function OAuthCallbackPage() {
   const navigate = useNavigate()
   const { provider: rawProvider } = useParams()
@@ -31,11 +33,14 @@ export function OAuthCallbackPage() {
   })
 
   useEffect(() => {
+    // code 由第三方平台返回，state 用来关联发起授权时保存在当前标签页的数据。
     const provider = rawProvider as OAuthProvider
     const code = searchParams.get('code')
     const state = searchParams.get('state')
+    // consumeOAuthContext 读取并清除暂存的数据，同时判断 state 是否匹配。
     const context = consumeOAuthContext(state)
 
+    // 参数读完后原地清理地址栏，避免授权码继续留在当前历史条目中。
     window.history.replaceState({}, '', `/oauth/callback/${rawProvider}`)
 
     if (
@@ -48,12 +53,13 @@ export function OAuthCallbackPage() {
       return
     }
 
+    // 把路由里的平台名称转为后端接口需要的编号，再提交授权码和人机验证令牌。
     mutation.mutate({
       identityProvider: getOAuthIdentityProvider(provider),
       authCode: code,
       turnstileToken: context.turnstileToken,
     })
-    // Mutation is intentionally started exactly once for this callback URL.
+    // 此 effect 处理进入页面时的回调参数，后续请求状态变化无需重新读取授权信息。
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
@@ -63,6 +69,7 @@ export function OAuthCallbackPage() {
   return (
     <main className="flex min-h-screen items-center justify-center px-5">
       <section className="surface-card w-full max-w-md p-8 text-center">
+        {/* 按当前阶段显示校验提示、请求进度，或失败原因和返回登录的入口。 */}
         {mutation.isPending ? (
           <>
             <div className="mx-auto size-9 animate-spin rounded-full border-2 border-line border-t-brand" />

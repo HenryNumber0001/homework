@@ -39,7 +39,7 @@ public class EmailCodeService {
     private final PasswordEncoder passwordEncoder;
     private final EmailCodeSender emailCodeSender;
 
-    private static final int EMAIL_VERIFY_CODE_TTL_SEC = 60;
+    private static final int EMAIL_VERIFY_CODE_TTL_SEC = 5*60;
     private static final int EMAIL_SECURE_TICKET_TTL_SEC = 15*60;
     private final EmailCodeRateLimiter emailCodeRateLimiter;
 
@@ -74,7 +74,7 @@ public class EmailCodeService {
 
         //如果resendKey不存在，就存入redis（起到占位的作用）
         //如果resendKey存在，就抛异常提示不能再次发送了
-        Boolean allowed = stringRedisTemplate.opsForValue().setIfAbsent(
+        Boolean allowed = stringRedisTemplate.opsForValue().setIfAbsent( //这一步的 redis 完全是标识作用，所以被理解为一个“锁”，不参与实际业务
                 resendKey, //针对相同的 email，resendKey 和 redisKey 永远不会变
                 "1", //因为这个 resendKey 其实没有实质性的对应的 value，这里输入1完全是因为要占位
                 EMAIL_VERIFY_CODE_TTL_SEC,
@@ -92,9 +92,17 @@ public class EmailCodeService {
         //本方法没有采取 stringRedisTemplate.opsForValue().set()的模式
         //因为这样写，需要设置两个redisKey，一个是正常用于校验前端返回的验证码的 redisKey，另一个是用于统计验证码错误输入次数的 attemptKey
         //而如果使用stringRedisTemplate.opsForHash().put()，则只需要管理一个正常的 redisKey
+        //StringRedisTemplate 不能保存 Integer 类型的 Hash value, 后续的 increment() 仍然可以对字符串 "0" 执行数值递增。
         stringRedisTemplate.opsForHash().put(redisKey,"codeHash", passwordEncoder.encode(verifyCode));
         stringRedisTemplate.opsForHash().put(redisKey,"attempt", "0");
-        //StringRedisTemplate 不能保存 Integer 类型的 Hash value, 后续的 increment() 仍然可以对字符串 "0" 执行数值递增。
+        /*
+        Redis 中的数据结构类似下方（是Redis中的 hash 类型）：
+        auth:email-code:<emailHash> -> Hash {
+        codeHash: "...",
+        attempt: "0" }
+
+        请对比学习 198行
+         */
 
         //设置 redisKey 的过期时间
         stringRedisTemplate.expire(redisKey, EMAIL_VERIFY_CODE_TTL_SEC, TimeUnit.SECONDS);
@@ -111,7 +119,6 @@ public class EmailCodeService {
             throw exception;
         }
     }
-
 
     private String normalizeEmail(String email){
         if(!StringUtils.hasText(email)){
@@ -154,6 +161,7 @@ public class EmailCodeService {
             throw new HomeworkException(ResultCodeEnum.APP_LOGIN_EMAIL_EXIST);
         }
 
+        //这是从用户输入的邮箱经过哈希处理后得到的 临时redisKey，所以接下来要去 redis 里看看 get(临时redisKey) 能不能获得当初存的 hashCode
         String redisKey = RedisConstant.EMAIL_VERIFY_CODE + hashEmail(normalizeEmail(emailVerifyDTO.getEmail()));
 
         //注意：BCrypt 哈希值 本身就是 字符串类型，通过stringRedisTemplate 存入的也是字符串类型，
@@ -165,7 +173,9 @@ public class EmailCodeService {
         //这里可以用Lua进行原子操作
 
         //BCrypt 哈希值 本来就是字符串，所以 matches方法的参数使用字符串，是没问题的
+        //上面获得了 非null的 codeHash 只能说明 用户输入的邮箱正确，但不能说明用户输入的 code 正确，因此下面要继续验证用户输入的 code
         if(!passwordEncoder.matches(emailVerifyDTO.getCode(), codeHash)){
+            //对应 redis 指令：HINCRBY key field 1
             Long attempt = stringRedisTemplate.opsForHash().increment(redisKey, "attempt", 1);
             //redisKey 的过期时间，已经在 sendEmailCode 里设置过了
             //这里有一个非常细的细节：
@@ -183,9 +193,29 @@ public class EmailCodeService {
         //生成一个邮箱验证成功token给到前端，防止有人绕过前端直接操作后端进入账户
         String secureTicket = verifyCodeGenerator.generateSecureTicket();
 
-        //把这个邮箱验证成功token 装入 redis 中，secureTicketKey : email
+        //把这个邮箱验证成功 token 装入 redis 中，secureTicketKey : email
         String secureTicketKey = RedisConstant.EMAIL_SECURE_TICKET + secureTicket;
         stringRedisTemplate.opsForValue().set(secureTicketKey, normalizeEmail(emailVerifyDTO.getEmail()),EMAIL_SECURE_TICKET_TTL_SEC,TimeUnit.SECONDS);
+        /*
+        Redis中的数据结构如下：
+        auth:email-secure-ticket:<secureTicket> -> String "user@example.com"
+
+        不同 key 的 value 可以分别是 String、Hash、Set、List 等。
+        只要 redisKey 不同，那么存入的 value 的数据结构不同，是没有问题的。
+        因为 stringRedisTemplate 只是 Spring 管理的 Redis 客户端/操作模板，负责连接 Redis、序列化字符串并发送命令。
+        数据最终保存在项目所连接的 Redis 服务器中（配置在 application.yml 文件中）
+        也就是，redis 服务器中的数据，并不存在 mysql 中那样，是按照表区分的，它是完全按照键值对区分的
+        因此只要键不同，键值对的数据结构就可以完全不同
+        Redis 没有 MySQL 那种“数据库 → 表 → 行 → 列”的组织方式。一个 Redis 逻辑数据库更像一个巨大的键值容器：
+        Redis DB
+            ├── key1 → String
+            ├── key2 → Hash
+            ├── key3 → Set
+            ├── key4 → List
+            └── key5 → ZSet
+
+        因此，只要 key 不同，value 就可以使用完全不同的数据结构
+         */
 
         return secureTicket;
 

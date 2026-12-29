@@ -38,6 +38,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 
 
@@ -88,15 +89,22 @@ public class CertificateExamServiceImpl implements CertificateExamService {
         }
 
         // 第三步：获得用户题库级锁后，再查询进行中的考试。
-        CertificateExamSession activeSession =
-                certificateExamSessionMapper.selectOne(
+        CertificateExamSession activeSession = certificateExamSessionMapper.selectOne(
                         new LambdaQueryWrapper<CertificateExamSession>()
                                 .eq(CertificateExamSession::getUserId, userId)
                                 .eq(CertificateExamSession::getBankId, bankId)
                                 .eq(CertificateExamSession::getStatus, ExamSessionStatus.IN_PROGRESS)
                                 .orderByDesc(CertificateExamSession::getId)
+                                //FOR UPDATE 不是“锁住查询条件”，它通常锁的是查询到的 数据库记录
+                                //只有在 A 确实锁住了一条记录、B 又试图锁同一条记录时才成立
+                                //如果查询结果为空，那么 A 并没有锁住某一条 Session 记录，所以 B 不一定需要等待 A，于是依旧并发，创建 两个session
+                                //FOR UPDATE：把“我查到的这些行”锁起来
+                                //而不是：无论有没有查到数据，都禁止别人执行相同查询
                                 .last("LIMIT 1 FOR UPDATE")
-                        //其实 certificate_exam_session 并没有唯一索引，但是这个 LIMIT 1 的逻辑是，永远查询最近的一条考试记录是否还是 进行中 的状态
+                                //所以我们才要转而采取锁一张自定义表，因为 certificate_exam_session 很可能查不到 行数据，那么 FOR UPDATE 就没用了
+                                //而自己创建一张表 certificate_exam_lock, 并且通过 ensureLockRow 保证永远有对应的一行数据
+                                //然后通过 lockUserBank，查询这一行数据，也就是对 certificate_exam_lock 执行 FOR UPDATE，就能确保把数据 锁起来了
+                                //数据库锁，只有在整个事务成功提交 或 回滚时，才会释放锁，也就是 startOrResume() 方法结束的时候，而不是在执行下一行代码的时候释放锁
                 );
 
         // 如果 CertificateExamSession 中的最新一条 activeSession 不为空，说明有进行中的考试。
@@ -155,8 +163,6 @@ public class CertificateExamServiceImpl implements CertificateExamService {
         newSession.setStatus(ExamSessionStatus.IN_PROGRESS);
         certificateExamSessionMapper.insert(newSession);
 
-
-        certificateQuestionInfoMapper.certificateViewCount(bankId);
         return buildExamVO(newSession);//这个时候还没返回题目列表给前端呢，必须要调用buildExamVO之后
     }
 
@@ -175,7 +181,7 @@ public class CertificateExamServiceImpl implements CertificateExamService {
         LambdaQueryWrapper<CertificateExamSession> sessionQuery = new LambdaQueryWrapper<>();
         sessionQuery.eq(CertificateExamSession::getId, sessionId)
                 .eq(CertificateExamSession::getUserId, userId)
-                .last("FOR UPDATE");
+                .last("FOR UPDATE"); // .last 的含义是：在SQL语句的末尾，追加指定SQL语句； FOR UPDATE 的含义是：对【查询到】的数据添加 拍他锁
         CertificateExamSession session = certificateExamSessionMapper.selectOne(sessionQuery);
         if (session == null) {
             throw new HomeworkException(ResultCodeEnum.DATA_ERROR);
@@ -361,7 +367,9 @@ public class CertificateExamServiceImpl implements CertificateExamService {
         if (session.getQuestionOrder() == null || session.getQuestionOrder().isEmpty()) {
             throw new HomeworkException(ResultCodeEnum.PARAM_ERROR);
         }
+
         List<Long> questionOrder = session.getQuestionOrder();
+
         Map<Long, UserFavoriteQuestion> favoriteQuestionMap = getFavoriteQuestionMap(
                 session.getUserId(), session.getBankId(), questionOrder);
 
@@ -369,12 +377,21 @@ public class CertificateExamServiceImpl implements CertificateExamService {
         //这个 questionOrder(verifiedQuestionIds) 都是筛选过的，而且只能是这些questionIds
         LambdaQueryWrapper<CertificateQuestionInfo> questionQueryWrapper = new LambdaQueryWrapper<>();
         questionQueryWrapper.in(CertificateQuestionInfo::getId, questionOrder)
-                .in(CertificateQuestionInfo::getQuestionType, QuestionInfoQuestionType.SINGLE_CHOICE, QuestionInfoQuestionType.MULTIPLE);
+                .in(CertificateQuestionInfo::getQuestionType, QuestionInfoQuestionType.SINGLE_CHOICE, QuestionInfoQuestionType.MULTIPLE)
+                .eq(CertificateQuestionInfo::getStatus, QuestionInfoStatus.PUBLISHED);
 
         List<CertificateQuestionInfo> certificateQuestionInfos = certificateQuestionInfoMapper.selectList(questionQueryWrapper);
-
         // 一次性查询全部题目，再使用 Map 按 questionId 快速查找。
         Map<Long, CertificateQuestionInfo> questionMap = certificateQuestionInfos.stream().collect(Collectors.toMap(CertificateQuestionInfo::getId, question -> question));
+
+        //用 filter + 重新检查之后的题目map，去除掉 在原 questionOrder 顺序中，但已经下架的题目
+        //注意这个 filter(questionMap::containsKey) 方法的使用，非常精妙
+        //要学会熟练切换使用 filter() 和 map() 方法
+        List<Long> updatedQuestionIds = questionOrder.stream().filter(questionMap::containsKey).collect(Collectors.toList());
+
+        //不要使用下面的方法，也就是用 certificateQuestionInfos 的 stream 流，因为这样会改变返回的题目顺序（和原session设定的不一致）
+//        List<Long> updatedQuestionIds = certificateQuestionInfos.stream().map(CertificateQuestionInfo::getId).collect(Collectors.toList());
+
 
         // 查看用户在这个session内，答了多少题，允许answers列表为空，那就是一道题也没做
         List<CertificateExamAnswer> answers = certificateExamAnswerMapper.selectList(
@@ -393,35 +410,35 @@ public class CertificateExamServiceImpl implements CertificateExamService {
         //第一步：组装题目列表，如有已做的题，也要把用户选项一起返回
         List<CertificateExamQuestionVO> questionVOs = new ArrayList<>();
 
-        // 按照 questionOrder的Id顺序遍历，才能保证同一session内的题目顺序一致
-        questionOrder.forEach(questionId -> {
+        //这里，for循环的逻辑，要按照更新查询过的 certificateQuestionInfos，而不是 questionOrder
+        //因为题目很有可能有下架的，那么就不应该再返回
+        for(Long questionId : updatedQuestionIds) {
             CertificateExamQuestionVO vo = new CertificateExamQuestionVO();
-            CertificateQuestionInfo questionInfo = questionMap.get(questionId);
-            if (questionInfo == null) {
-                throw new HomeworkException(ResultCodeEnum.DATA_ERROR);
-            }
-            vo.setQuestionId(questionInfo.getId());
-            vo.setTitle(questionInfo.getTitle());
-            vo.setOptions(questionInfo.getOptions());
-            vo.setQuestionType(questionInfo.getQuestionType());
-            vo.setImageUrl(readUrlSigner.sign(questionInfo.getImageObjectKey()));
+            vo.setQuestionId(questionId);
+            CertificateQuestionInfo info = questionMap.get(questionId);
+            vo.setTitle(info.getTitle());
+            vo.setOptions(info.getOptions());
+            vo.setQuestionType(info.getQuestionType());
+            vo.setImageUrl(readUrlSigner.sign(info.getImageObjectKey()));
             vo.setIsFavorite(favoriteQuestionMap.containsKey(questionId));
 
-            CertificateExamAnswer answer = answerMap.get(questionId); //这一步就是看用户答没答
-            if (answer != null) { //答了，就把用户选择的选项返回
+            CertificateExamAnswer answer = answerMap.get(questionId);
+            if (answer != null) {
                 vo.setChosenOptions(answer.getChosenOptions());
                 if (answer.getChosenOptions() != null && !answer.getChosenOptions().isEmpty()) {
                     vo.setAnswered(true);
                 }
             }
             questionVOs.add(vo);
-        });
+        }
+
         examVO.setQuestions(questionVOs);
         examVO.setSessionId(session.getId());
         examVO.setBankId(session.getBankId());
         examVO.setExpiresAt(session.getExpiresAt());
         examVO.setStatus(session.getStatus());
 
+        certificateQuestionInfoMapper.certificateViewCount(session.getBankId());
         return examVO;
     }
 
@@ -459,18 +476,24 @@ public class CertificateExamServiceImpl implements CertificateExamService {
         //普通下架情况下，结算时继续显示并判定这道题是合理的，因此只在创建 Session、生成 questionOrder 前筛选 PUBLISHED 状态
         //特地没有筛选 PUBLISHED 状态，因为一旦 session 开始，结算时候就应该包含这次 session 里的所有题目，即使在答题过程中这道题已经下架
 
-        List<CertificateQuestionInfo> certificateQuestionInfos = certificateQuestionInfoMapper.selectByIds(questionOrder);
-//        LambdaQueryWrapper<CertificateQuestionInfo> questionQueryWrapper = new LambdaQueryWrapper<>();
-//        questionQueryWrapper.in(CertificateQuestionInfo::getId, questionOrder)
-//                .in(CertificateQuestionInfo::getQuestionType, QuestionInfoQuestionType.SINGLE_CHOICE, QuestionInfoQuestionType.MULTIPLE);
-//
-//        List<CertificateQuestionInfo> certificateQuestionInfos = certificateQuestionInfoMapper.selectList(questionQueryWrapper);
+        //2026-10-12 二次修改，这里的业务逻辑还是要剔除下架题目，不应该显示在结算画面。因为 totalCount 和 answerCount 都会受到影响，所以总体是正确的
+        LambdaQueryWrapper<CertificateQuestionInfo> questionQueryWrapper = new LambdaQueryWrapper<>();
+        questionQueryWrapper.eq(CertificateQuestionInfo::getBankId, session.getBankId())
+                .eq(CertificateQuestionInfo::getStatus, QuestionInfoStatus.PUBLISHED);
+
+        List<CertificateQuestionInfo> certificateQuestionInfos = certificateQuestionInfoMapper.selectList(questionQueryWrapper);
         if (certificateQuestionInfos.isEmpty()) {
             throw new HomeworkException(ResultCodeEnum.DATA_ERROR);
         }
+        Map<Long, CertificateQuestionInfo> questionInfoMap = certificateQuestionInfos.stream().collect(Collectors.toMap(CertificateQuestionInfo::getId, Function.identity()));
 
-        Map<Long, CertificateQuestionInfo> questionMap = certificateQuestionInfos.stream()
-                .collect(Collectors.toMap(CertificateQuestionInfo::getId, question -> question));
+        /**
+         * 保证顺序的小妙招：Map集合 + stream().map(questionMap::get)
+         */
+        //如果你只用 certificateQuestionInfoMapper.selectByIds(updatedIds)，是没办法保证输出的题目顺序是和 questionOrder 一致的
+        //解决方案：用 Map集合，然后通过 stream 的 map 方法，将 questionOrder 中的元素映射为对应的 CertificateQuestionInfo 对象，这样顺序就还是 questionOrder 的
+        //又因为你刚刚刚好就需要这个 Map集合 去做下架题目的过滤，所以一举两得
+        List<CertificateQuestionInfo> updatedCertInfos = questionOrder.stream().filter(questionInfoMap::containsKey).map(questionInfoMap::get).toList();
 
         // 查询该 userId 在这个 session 之下，答了多少题
         LambdaQueryWrapper<CertificateExamAnswer> answerQueryWrapper = new LambdaQueryWrapper<>();
@@ -491,7 +514,7 @@ public class CertificateExamServiceImpl implements CertificateExamService {
         // 记录答对数量
         long correctCount = 0;
 
-        for(CertificateQuestionInfo questionInfo : certificateQuestionInfos) {
+        for(CertificateQuestionInfo questionInfo : updatedCertInfos) {
             // 题目缺少“正确答案”时，抛异常
             if (questionInfo == null || questionInfo.getCorrectAnswer() == null || questionInfo.getCorrectAnswer().isEmpty()) {
                 throw new HomeworkException(ResultCodeEnum.DATA_ERROR);
@@ -500,7 +523,7 @@ public class CertificateExamServiceImpl implements CertificateExamService {
             // 取得用户对这道题保存的最后选择。
             CertificateExamAnswer answer = answerMap.get(questionInfo.getId());
             // 只有选择列表非空时才算已经作答。
-            boolean answered = answer != null && answer.getChosenOptions() != null;
+            boolean answered = answer != null && answer.getChosenOptions() != null && !answer.getChosenOptions().isEmpty();
 
             // 未作答题默认不算正确；已作答题比较选项集合。
             boolean correct = answered && sameOptions(answer.getChosenOptions(), questionInfo.getCorrectAnswer());
@@ -526,12 +549,12 @@ public class CertificateExamServiceImpl implements CertificateExamService {
             reviewVO.setIsFavorite(favoriteQuestionMap.containsKey(questionInfo.getId()));
 
             reviewVO.setChosenOptions(answer == null ? null : answer.getChosenOptions());
-            reviewVO.setIsCorrect(answered ? correct : null); //answered 本身结果就是 true/false
+            reviewVO.setIsCorrect(answered ? correct : null); //如果没答这道题，就不是false了，而是 null啊。只有答了，才分对错
 
             reviewVOs.add(reviewVO);
         }
 
-        long totalCount = questionOrder.size();
+        long totalCount = updatedCertInfos.size();
         BigDecimal correctRate;
         if (totalCount == 0) {
             correctRate = BigDecimal.ZERO;

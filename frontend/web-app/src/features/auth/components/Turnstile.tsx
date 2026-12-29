@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef } from 'react'
 
+// Cloudflare 脚本加载后会提供 window.turnstile，这里声明组件用到的 API 类型。
 declare global {
   interface Window {
     turnstile?: {
@@ -19,14 +20,17 @@ declare global {
 }
 
 interface TurnstileProps {
+  // 验证成功时回传令牌，过期或失败时回传空字符串，让页面清理旧值。
   onTokenChange: (token: string) => void
 }
 
+// 把需要直接操作 DOM 的 Turnstile 控件包装成登录和注册页可复用的 React 组件。
 export function Turnstile({ onTokenChange }: TurnstileProps) {
   const siteKey = import.meta.env.VITE_TURNSTILE_SITE_KEY
   const containerRef = useRef<HTMLDivElement>(null)
   const reactId = useId()
 
+  // DOM 容器挂载后再与外部脚本交互，并在 effect 清理时移除控件。
   useEffect(() => {
     if (!siteKey || !containerRef.current) return
 
@@ -34,6 +38,7 @@ export function Turnstile({ onTokenChange }: TurnstileProps) {
     let cancelled = false
 
     const renderWidget = () => {
+      // 脚本可能在组件卸载后才加载完成，用 cancelled 跳过过时的回调。
       if (cancelled || !containerRef.current || !window.turnstile) return
       widgetId = window.turnstile.render(containerRef.current, {
         sitekey: siteKey,
@@ -44,10 +49,12 @@ export function Turnstile({ onTokenChange }: TurnstileProps) {
       })
     }
 
+    // 多个页面共用同一个脚本标签，例如从登录页切换到注册页时可以复用。
     const existingScript = document.querySelector<HTMLScriptElement>(
       'script[data-homework-turnstile]',
     )
 
+    // API 已就绪时直接渲染，脚本加载中就等待，首次使用时才插入脚本。
     if (window.turnstile) {
       renderWidget()
     } else if (existingScript) {
@@ -65,6 +72,7 @@ export function Turnstile({ onTokenChange }: TurnstileProps) {
 
     return () => {
       cancelled = true
+      // widgetId 标识当前实例，卸载时借它移除对应控件。
       if (widgetId && window.turnstile) window.turnstile.remove(widgetId)
     }
   }, [onTokenChange, reactId, siteKey])
@@ -77,5 +85,6 @@ export function Turnstile({ onTokenChange }: TurnstileProps) {
     )
   }
 
+  // React 留出容器和预留高度，Cloudflare 脚本负责渲染里面的验证界面。
   return <div ref={containerRef} className="min-h-[65px]" />
 }
