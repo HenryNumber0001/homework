@@ -22,80 +22,80 @@ concurrency:
   #| 第二次 Push | 被第三次 Push 替换，取消执行 |
   #| 第三次 Push | 等待第一次执行完成 |
 
-  jobs:
-    build:
-      runs-on: ubuntu-24.04
-      permissions:
-        contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
 
-      env:
-        IMAGE_TAG: ${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
-        DOCKERHUB_IMAGE: ${{ vars.DOCKERHUB_IMAGE }} # ${{ }} 是 GitHub Actions 的变量引用语法；$DOCKERHUB_IMAGE 和 ${DOCKERHUB_IMAGE} 是 Shell 的变量引用语法
-        SITE_KEY: ${{ vars.VITE_TURNSTILE_SITE_KEY }}
+    env:
+      IMAGE_TAG: ${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+      DOCKERHUB_IMAGE: ${{ vars.DOCKERHUB_IMAGE }} # ${{ }} 是 GitHub Actions 的变量引用语法；$DOCKERHUB_IMAGE 和 ${DOCKERHUB_IMAGE} 是 Shell 的变量引用语法
+      SITE_KEY: ${{ vars.VITE_TURNSTILE_SITE_KEY }}
 
-      output: #output属性特点：允许在同一份YAML的 job 之间传递数据
-        tag: ${{ env.IMAGE_TAG }} #把环境变量的属性值 赋值给 output.tag
+    outputs: #output属性特点：允许在同一份YAML的 job 之间传递数据
+      tag: ${{ env.IMAGE_TAG }} #把环境变量的属性值 赋值给 output.tag
 
-      steps:
-        - name: Checkout #下载已提交的项目代码到Runner的临时服务器
-          uses: actions/checkout@v7
+    steps:
+      - name: Checkout #下载已提交的项目代码到Runner的临时服务器
+        uses: actions/checkout@v7
 
-        - name: Output the image_tag #输出版本号
-          run: echo "tag=$IMAGE_TAG" >> $GITHUB_OUTPUT
-          # GITHUB_OUTPUT 是 GitHub Actions Runner 自动提供的环境变量，里面保存着当前 Step 专属的输出文件路径。
-          # 把 IMAGE_TAG 变量的值以 tag=值 的格式写入 GitHub Actions 指定的文件中，以便 Runner 将其识别为当前 Step 的输出。
+      - name: Output the image_tag #输出版本号
+        run: echo "tag=$IMAGE_TAG" >> $GITHUB_OUTPUT
+        # GITHUB_OUTPUT 是 GitHub Actions Runner 自动提供的环境变量，里面保存着当前 Step 专属的输出文件路径。
+        # 把 IMAGE_TAG 变量的值以 tag=值 的格式写入 GitHub Actions 指定的文件中，以便 Runner 将其识别为当前 Step 的输出。
 
-        - name: Build Docker image
-          run: |
-            if [[ "${GITHUB_REF}" == refs/heads/main ]]; then
-              : "${SITE_KEY:?Please set the VITE_TURNSTILE_SITE_KEY environment variable}"
-            fi
-            docker build --target app -t "${DOCKERHUB_IMAGE}:api-${IMAGE_TAG}" .
-            docker build --target admin -t "${DOCKERHUB_IMAGE}:web-${IMAGE_TAG}" .
-            docker build --target nginx --build-arg VITE_TURNSTILE_SITE_KEY="${SITE_KEY}" -t "${DOCKERHUB_IMAGE}:nginx-${IMAGE_TAG}" .
+      - name: Build Docker image
+        run: |
+          if [[ "${GITHUB_REF}" == refs/heads/main ]]; then
+            : "${SITE_KEY:?Please set the VITE_TURNSTILE_SITE_KEY environment variable}"
+          fi
+          docker build --target app -t "${DOCKERHUB_IMAGE}:app-${IMAGE_TAG}" .
+          docker build --target admin -t "${DOCKERHUB_IMAGE}:admin-${IMAGE_TAG}" .
+          docker build --target nginx --build-arg VITE_TURNSTILE_SITE_KEY="${SITE_KEY}" -t "${DOCKERHUB_IMAGE}:nginx-${IMAGE_TAG}" .
 
-        - name: Initiate the smoke test (Optional)
-          run: |
-            docker compose --env-file docker/smoke.env up -d --wait --wait-timeout 300 
-            curl -fsS http://localhost:18080/｜grep -q 'id="root"'
-            curl -fsS http://localhost:18081/｜grep -q 'id="app"'
-            curl -sS http://localhost:18080/api/app/user/info | jq -e '.code == 501'
-            curl -sS http://localhost:18081/api/admin/auth/me | jq -e '.code == 1001'
-          #--env-file docker/somke.env 指定冒烟测试使用的环境变量文件
-          #最长等待300秒，如果超时或启动失败，该命令就会返回非零退出码
-          #-q 表示静默匹配，只通过退出码表示匹配结果
-          #jq 是专门用于处理 JSON数据 的命令行程序；-e 根据表达式结果设置退出码（true:0; false:1）
+      - name: Initiate the smoke test (Optional)
+        run: |
+          docker compose --env-file docker/smoke.env up -d --wait --wait-timeout 300 
+          curl -fsS http://localhost:18080/ | grep -q 'id="root"'
+          curl -fsS http://localhost:18081/ | grep -q 'id="app"'
+          curl -sS http://localhost:18080/api/app/user/info | jq -e '.code == 501'
+          curl -sS http://localhost:18081/api/admin/auth/me | jq -e '.code == 1001'
+        #--env-file docker/somke.env 指定冒烟测试使用的环境变量文件
+        #最长等待300秒，如果超时或启动失败，该命令就会返回非零退出码
+        #-q 表示静默匹配，只通过退出码表示匹配结果
+        #jq 是专门用于处理 JSON数据 的命令行程序；-e 根据表达式结果设置退出码（true:0; false:1）
 
-        - name: Show startup error
-          if: failure()
-          run: docker compose --env-file docker/smoke.env logs --tail=100 #获取最后100行日志
+      - name: Show startup error
+        if: failure()
+        run: docker compose --env-file docker/smoke.env logs --tail=100 #获取最后100行日志
 
-        - name: Push image to docker hub
-          #注意：这个 if 写在 run 之外，是 Github Actions 的语法，而不是 Shell 的语法
-          if: github.ref == 'refs/heads/main'
-          env:
-            DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }} #把DOCKERHUB_TOKEN 和 USERNAME写在这里的原因，是它们只在这个 step 中会被使用
-            DOCKERHUB_USERNAME: ${{ vars.DOCKERHUB_USERNAME }}
-          run: |
-            printf '%s' "$DOCKERHUB_TOKEN' | docker login -u "$DOCKERHUB_USERNAME" --password-standin
-            for image in app admin nginx; do
-              docker push "$DOCKERHUB_IMAGE:$image-$IMAGE_TAG"
-            done
-          # Shell中 for循环 的语法
-          #for 变量名 in 实际的值1 值2 值3; do
-          #  要执行的命令
-          #done
+      - name: Push image to docker hub
+        #注意：这个 if 写在 run 之外，是 Github Actions 的语法，而不是 Shell 的语法
+        if: github.ref == 'refs/heads/main'
+        env:
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }} #把DOCKERHUB_TOKEN 和 USERNAME写在这里的原因，是它们只在这个 step 中会被使用
+          DOCKERHUB_USERNAME: ${{ vars.DOCKERHUB_USERNAME }}
+        run: |
+          printf '%s' "$DOCKERHUB_TOKEN" | docker login -u "$DOCKERHUB_USERNAME" --password-stdin
+          for image in app admin nginx; do
+            docker push "$DOCKERHUB_IMAGE:$image-$IMAGE_TAG"
+          done
+        # Shell中 for循环 的语法
+        #for 变量名 in 实际的值1 值2 值3; do
+        #  要执行的命令
+        #done
 
     deploy:
       needs: build
-      if: github.ref == 'refs/head/main'
+      if: github.ref == 'refs/heads/main'
       runs-on: ubuntu-24.04
       environment: production
       env:
         SSH_USER: ${{ vars.SERVER_USER }}
         SSH_HOST: ${{ vars.SERVER_IP }}
         DOCKERHUB_IMAGE: ${{ vars.DOCKERHUB_IMAGE }}
-        IMAGE_TAG: ${{ needs.build.output.tag }}
+        IMAGE_TAG: ${{ needs.build.outputs.tag }}
         SSH_KEY: ${{ secrets.SSH_PRIVATE_KEY_HOMEWORK }}
         SSH_HOST_KEY: ${{ secrets.SSH_KNOWN_HOSTS_HOMEWORK }}
 
@@ -107,7 +107,8 @@ concurrency:
           run: |
             install -d -m 700 ~/.ssh
             (umask 077; printf '%s\n' "$SSH_KEY" > ~/.ssh/id_ed25519)
-            printf 's%\n' "$SSH_HOST_KEY" > ~/.ssh/known_hosts
+            printf '%s
+            \n' "$SSH_HOST_KEY" > ~/.ssh/known_hosts
           # 在 Runner临时服务器上创建 .ssh 文件（如果已经有了且权限相同，则不会覆盖）；ssh 并不是一个初始服务器就存在的文件
           # umask 表示（设置新建文件和目录时）需要屏蔽掉的权限
 
@@ -121,7 +122,9 @@ concurrency:
             scp -B compose.yml images.env "$remote:homework/$release/"
             ssh -o batchmode=yes "$remote" "cd ~/homework/$release && sh -se" << 'REMOTE'
             set -eu
-            dc() {docker compose --env-file ../../.env --env-file images.env "$@";}
+            dc() {
+              docker compose --env-file ../../.env --env-file images.env "$@";
+            }
             dc config -q
             dc pull
             dc up -d --wait --wait-timeout 300
