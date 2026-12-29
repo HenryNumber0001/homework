@@ -26,7 +26,7 @@ FROM eclipse-temurin:21-jre-jammy AS java-runtime
 #这是在执行第二个构建阶段，所需要的基础镜像是 Java运行程序
 #它和构建阶段1的区别是：1的目的是生成jar包，2的目的是让java代码运行，将来就是把这个能运行的java代码做成镜像发送到 Docker Hub 的
 RUN apt-get update && apt-get install -y --no-install-recommends curl fonts-dejavu-core \
-    && rm -rf /var/lib/apt/lists/* \
+    && rm -rf /var/lib/apt/lists/*
 #这一段是在安装一些附加程序, 包括健康检查用的 curl 和可供 Java 渲染文字的字体, 它们也是运行环境的一部分
 
 RUN install -d -o 10001 -g 10001 /tmp/homework-imports
