@@ -71,11 +71,11 @@ jobs:
         #注意：这个 if 写在 run 之外，是 Github Actions 的语法，而不是 Shell 的语法
         if: github.ref == 'refs/heads/main'
         env:
-          REGISTRY: ${{ACR_REGISTRY}}
+          REGISTRY: ${{ var.ACR_REGISTRY }}
           DOCKERHUB_PASSWORD: ${{ secrets.REGISTRY_PASSWORD }} #把DOCKERHUB_TOKEN 和 USERNAME写在这里的原因，是它们只在这个 step 中会被使用
           REGISTRY_USERNAME: ${{ vars.ACR_REGISTRY_USERNAME }}
         run: |
-          printf '%s' "$DOCKERHUB_PASSWORD" | docker login "REGISTRY" -u "$REGISTRY_USERNAME" --password-stdin
+          printf '%s' "$DOCKERHUB_PASSWORD" | docker login "$REGISTRY" -u "$REGISTRY_USERNAME" --password-stdin
           for image in app admin nginx; do
             docker push "$REGISTRY_IMAGE:$image-$IMAGE_TAG"
           done
