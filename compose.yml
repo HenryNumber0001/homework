@@ -50,7 +50,7 @@ services:
       retries: 20
 
   app:
-    image: ${DOCKERHUB_IMAGE:?missing Docker Hub repository}:app-${IMAGE_TAG:?missing image tag}
+    image: ${REGISTRY_IMAGE:?missing ACR repository}:app-${IMAGE_TAG:?missing image tag}
     restart: unless-stopped
     depends_on:
       mysql: {condition: service_healthy}
@@ -70,7 +70,7 @@ services:
       start_period: 30s
 
   admin:
-    image: ${DOCKERHUB_IMAGE:?missing Docker Hub repository}:admin-${IMAGE_TAG:?missing image tag}
+    image: ${REGISTRY_IMAGE:?missing ACR repository}:admin-${IMAGE_TAG:?missing image tag}
     restart: unless-stopped
     depends_on:
       app: {condition: service_healthy}
@@ -92,7 +92,7 @@ services:
       start_period: 30s
 
   nginx:
-    image: ${DOCKERHUB_IMAGE:?missing Docker Hub repository}:nginx-${IMAGE_TAG:?missing image tag}
+    image: ${REGISTRY_IMAGE:?missing ACR repository}:nginx-${IMAGE_TAG:?missing image tag}
     restart: unless-stopped
     depends_on:
       app: {condition: service_healthy}
