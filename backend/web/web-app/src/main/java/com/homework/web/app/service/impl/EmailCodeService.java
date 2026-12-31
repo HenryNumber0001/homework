@@ -40,6 +40,7 @@ public class EmailCodeService {
     private final EmailCodeSender emailCodeSender;
 
     private static final int EMAIL_VERIFY_CODE_TTL_SEC = 5*60;
+    private static final int EMAIL_RESEND_COOLDOWN_SEC = 60;
     private static final int EMAIL_SECURE_TICKET_TTL_SEC = 15*60;
     private final EmailCodeRateLimiter emailCodeRateLimiter;
 
@@ -77,7 +78,7 @@ public class EmailCodeService {
         Boolean allowed = stringRedisTemplate.opsForValue().setIfAbsent( //这一步的 redis 完全是标识作用，所以被理解为一个“锁”，不参与实际业务
                 resendKey, //针对相同的 email，resendKey 和 redisKey 永远不会变
                 "1", //因为这个 resendKey 其实没有实质性的对应的 value，这里输入1完全是因为要占位
-                EMAIL_VERIFY_CODE_TTL_SEC,
+                EMAIL_RESEND_COOLDOWN_SEC,
                 TimeUnit.SECONDS);
 
         //如果redis里有这个 resendKey，那么就会插入失败，于是返回 false，那么就是不能再次发送的意思

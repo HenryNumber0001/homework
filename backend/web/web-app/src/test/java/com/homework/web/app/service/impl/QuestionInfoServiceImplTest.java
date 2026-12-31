@@ -1,5 +1,6 @@
 package com.homework.web.app.service.impl;
 
+import com.homework.common.exception.HomeworkException;
 import com.homework.common.storage.CosReadUrlSigner;
 import com.homework.model.entity.*;
 import com.homework.model.enums.*;
@@ -26,10 +27,15 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
 
-@ExtendWith(MockitoExtension.class)
+@ExtendWith(MockitoExtension.class) //启用 Mockito 对 JUnit 5 的支持
 class QuestionInfoServiceImplTest {
 
-    @Mock
+    @Mock //创建模拟对象
+    //这里解释一下：为什么一定要 Mock？
+    //因为不 Mock 没办法用这个对象，因为使用它需要启动 mybatis和spring boot，而单元测试并不会启动它们，也并不会真的查询数据库
+    //因此你要假设你做了这件事
+    //那为什么 InterviewQuestionInfo 类就可以直接 new 对象呢？
+    //因为这是一个普通的java类，就在 homework 项目里，谁都可以使用，没有成本，不需要启动 mybatis和spring boot，那就没必要 mock
     private InterviewQuestionInfoMapper interviewQuestionInfoMapper;
     @Mock
     private UserQuestionAnswerMapper userQuestionAnswerMapper;
@@ -61,7 +67,7 @@ class QuestionInfoServiceImplTest {
     private CosReadUrlSigner readUrlSigner;
 
     @InjectMocks
-    private QuestionInfoServiceImpl service;
+    private QuestionInfoServiceImpl service; //让 Mockito 自动创建一个真实的 QuestionInfoServiceImpl 对象，并将测试类中通过 @Mock 创建的模拟对象注入其中
 
     private final MembershipAccessSnapshot membershipAccessSnapshot = new MembershipAccessSnapshot(
             MembershipStatus.PREMIUM,
@@ -189,6 +195,7 @@ class QuestionInfoServiceImplTest {
         newAnswer.setContent("重新作答");
 
         //等同于 Long answerId = service.saveOrUpdateLatestAnswer(newAnswer);
+        //这一步就相当于是 Act
         Long answerId = ReflectionTestUtils.invokeMethod(
                 service, //反射的对象
                 "saveOrUpdateLatestAnswer", //反射的对象的方法
@@ -206,7 +213,7 @@ class QuestionInfoServiceImplTest {
     void interviewQuestionListUsesFavoriteMap() {
         when(membershipAccessService.requireActiveMembership(7L)).thenReturn(membershipAccessSnapshot);
 
-        //设置一个InterviewQuestionInfo对象
+        //创建一个真实的 InterviewQuestionInfo 对象
         InterviewQuestionInfo question = new InterviewQuestionInfo();
         question.setId(22L);
         question.setBankId(11L);
@@ -216,7 +223,7 @@ class QuestionInfoServiceImplTest {
         question.setQuestionType(QuestionInfoQuestionType.ESSAY);
         question.setStatus(QuestionInfoStatus.PUBLISHED);
 
-        //设置一个UserFavoriteQuestion对象
+        //创建一个UserFavoriteQuestion对象
         UserFavoriteQuestion favorite = favorite(99L, false);
 
         when(interviewQuestionInfoMapper.selectList(any())).thenReturn(List.of(question)); //把对象放入List
@@ -235,6 +242,8 @@ class QuestionInfoServiceImplTest {
         assertEquals(QuestionInfoQuestionType.ESSAY, result.get(0).getQuestionType());
         assertEquals("Java 并发", result.get(0).getTitle());
         verify(interviewQuestionInfoMapper).incrementViewCount(11L);
+        //这段代码的意思是：看看 interviewQuestionInfoMapper.incrementViewCount(11L) 方法 有没有执行
+        //注意，参数 11L 也是被校验的一部分，并不是只检查方法有没有执行，而是带固定参数的方法有没有执行
     }
 
     private UserFavoriteQuestion favorite(Long id, boolean deleted) {
@@ -498,7 +507,7 @@ class QuestionInfoServiceImplTest {
         noteDTO.setBankId(11L);
         noteDTO.setNoteContent("Java");
 
-        when(interviewQuestionInfoMapper.selectCount(any())).thenReturn(1L);
+        when(interviewQuestionInfoMapper.selectCount(any())).thenReturn(0L);
         when(certificateQuestionInfoMapper.selectCount(any())).thenReturn(0L);
         when(userQuestionNoteMapper.insert(any(UserQuestionNote.class))).thenReturn(1);
 
@@ -511,6 +520,7 @@ class QuestionInfoServiceImplTest {
         assertEquals(22L, userQuestionNote.getQuestionId());
         assertEquals(11L, userQuestionNote.getBankId());
         assertEquals("Java", userQuestionNote.getNoteContent());
+        assertThrows(HomeworkException.class, () -> service.saveUserQuestionNote(noteDTO));
     }
 
     @Test

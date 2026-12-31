@@ -1006,7 +1006,6 @@ public class QuestionInfoServiceImpl implements QuestionInfoService {
 
         //返回的是用户作答的interview题库的题目的平均正确率
         if (groupType.equals(GroupType.INTERVIEW)) {
-            // 变更：统计面试题数量时直接使用题目表 bank_id。
             LambdaQueryWrapper<InterviewQuestionInfo> interviewQueryWrapper = new LambdaQueryWrapper<>();
             interviewQueryWrapper.eq(InterviewQuestionInfo::getBankId, bankId)
                     .eq(InterviewQuestionInfo::getStatus, QuestionInfoStatus.PUBLISHED)
