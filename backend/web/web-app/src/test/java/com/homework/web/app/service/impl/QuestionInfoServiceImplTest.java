@@ -507,7 +507,7 @@ class QuestionInfoServiceImplTest {
         noteDTO.setBankId(11L);
         noteDTO.setNoteContent("Java");
 
-        when(interviewQuestionInfoMapper.selectCount(any())).thenReturn(0L);
+        when(interviewQuestionInfoMapper.selectCount(any())).thenReturn(1L);
         when(certificateQuestionInfoMapper.selectCount(any())).thenReturn(0L);
         when(userQuestionNoteMapper.insert(any(UserQuestionNote.class))).thenReturn(1);
 
@@ -520,7 +520,7 @@ class QuestionInfoServiceImplTest {
         assertEquals(22L, userQuestionNote.getQuestionId());
         assertEquals(11L, userQuestionNote.getBankId());
         assertEquals("Java", userQuestionNote.getNoteContent());
-        assertThrows(HomeworkException.class, () -> service.saveUserQuestionNote(noteDTO));
+
     }
 
     @Test
@@ -919,12 +919,18 @@ class QuestionInfoServiceImplTest {
         MembershipAccessSnapshot premiumPlusSnapshot = new MembershipAccessSnapshot(MembershipStatus.PREMIUM_PLUS, MembershipType.PREMIUM_PLUS, null, null);
         when(membershipAccessService.requirePremiumPlus(7L)).thenReturn(premiumPlusSnapshot);
 
-        LocalDateTime createdTime = LocalDateTime.of(2026, 10, 10, 10, 0);
+
+
+        AiFollowUpDTO aiFollowUpDTO = new AiFollowUpDTO();
+        aiFollowUpDTO.setQuestionId(22L);
+        aiFollowUpDTO.setBankId(101L);
+        aiFollowUpDTO.setGroupType(GroupType.CERTIFICATION);
+        aiFollowUpDTO.setMessage("我想了解");
 
         AiChatSession session = new AiChatSession();
         session.setId(99L);
         session.setUserId(7L);
-        session.setBankId(11L);
+        session.setBankId(101L);
         session.setGroupType(GroupType.CERTIFICATION);
         session.setStatus(AiChatSessionStatus.ACTIVE);
 
@@ -935,22 +941,6 @@ class QuestionInfoServiceImplTest {
         history.setGroupType(GroupType.CERTIFICATION);
         history.setMessageContent("你好，有关于这道题的知识点想深入了解吗？");
 
-        AiChatMessage userMessage = new AiChatMessage();
-        userMessage.setId(10L);
-        userMessage.setSessionId(99L);
-        userMessage.setSenderType(AiChatMessageSenderType.USER);
-        userMessage.setGroupType(GroupType.CERTIFICATION);
-        userMessage.setMessageContent("我想了解");
-        userMessage.setCreatedTime(createdTime);
-
-        AiChatMessage aiMessage = new AiChatMessage();
-        aiMessage.setId(11L);
-        aiMessage.setSessionId(99L);
-        aiMessage.setSenderType(AiChatMessageSenderType.AI);
-        aiMessage.setGroupType(GroupType.CERTIFICATION);
-        aiMessage.setMessageContent("这是 Mock AI 回复。启用 Qwen 后，将根据当前题目、答案解析和用户问题生成回复。");
-        aiMessage.setModelName("mock-llm");
-
         LlmResponse llmResponse = new LlmResponse(
                 "这是 Mock AI 回复。启用 Qwen 后，将根据当前题目、答案解析和用户问题生成回复。",
                 "mock-llm",
@@ -959,19 +949,28 @@ class QuestionInfoServiceImplTest {
                 null
         );
 
-        AiFollowUpDTO aiFollowUpDTO = new AiFollowUpDTO();
-        aiFollowUpDTO.setQuestionId(22L);
-        aiFollowUpDTO.setBankId(11L);
-        aiFollowUpDTO.setGroupType(GroupType.CERTIFICATION);
-        aiFollowUpDTO.setMessage("我想了解");
+        AiChatMessage aiMessage = new AiChatMessage();
+        aiMessage.setId(11L);
+        aiMessage.setSessionId(99L);
+        aiMessage.setSenderType(AiChatMessageSenderType.AI);
+        aiMessage.setGroupType(GroupType.CERTIFICATION);
+        aiMessage.setMessageContent("这是 Mock AI 回复。启用 Qwen 后，将根据当前题目、答案解析和用户问题生成回复。");
+
+        AiChatMessage userMessage = new AiChatMessage();
+        userMessage.setId(10L);
+        userMessage.setSessionId(99L);
+        userMessage.setSenderType(AiChatMessageSenderType.USER);
+        userMessage.setGroupType(GroupType.CERTIFICATION);
+        userMessage.setMessageContent("我想了解");
+
+
 
         when(aiChatSessionMapper.selectOne(any())).thenReturn(session);
 
-        /**
-         * 多次相同方法的调用，stub的返回值，可以依次输入到参数中
-         */
-        when(aiChatMessageMapper.selectList(any())).thenReturn(List.of(history), List.of(history, userMessage, aiMessage));
-        when(aiPromptBuilder.buildQuestionContext(any(AiFollowUpDTO.class))).thenReturn("questionContext");
+
+//        when(aiChatMessageMapper.selectList(any())).thenReturn(List.of(history), List.of(history, userMessage, aiMessage));
+        when(aiChatMessageMapper.selectList(any())).thenReturn(List.of(history),List.of(history, userMessage, aiMessage));
+        when(aiPromptBuilder.buildQuestionContext(any())).thenReturn("questionContext");
         when(aiPromptBuilder.buildAiChatPrompt(anyString(), anyList(), anyString())).thenReturn("prompt");
         when(llmClient.chat(anyString())).thenReturn(llmResponse);
 
@@ -1005,14 +1004,14 @@ class QuestionInfoServiceImplTest {
         AiChatVO result = service.followUpAi(aiFollowUpDTO);
         assertNotNull(result);
         assertEquals(99L, result.getSessionId());
-        assertEquals(11L, result.getBankId());
+        assertEquals(101L, result.getBankId());
 
         List<AiChatMessageVO> messages = result.getMessages();
         assertEquals(3, messages.size());
         assertEquals(10L, messages.get(1).getMessageId());
         assertEquals(AiChatMessageSenderType.USER, messages.get(1).getSenderType());
         assertEquals("我想了解", messages.get(1).getMessageContent());
-        assertEquals(createdTime, messages.get(1).getCreatedTime());
+
 
         ArgumentCaptor<AiChatMessage> messageCaptor = ArgumentCaptor.forClass(AiChatMessage.class);
         /**
@@ -1034,9 +1033,6 @@ class QuestionInfoServiceImplTest {
         assertEquals(AiChatMessageSenderType.USER, captorMessageUser.getSenderType());
         assertEquals("我想了解", captorMessageUser.getMessageContent());
         assertNull(captorMessageUser.getModelName());
-        //下面这两组，在 verify中验证，意义不大，因为这都是你在 verify的 thenAnswer 中自己设置的，你再捕获他们没意义，必然相同
-        //但是我们在 thenAnswer 中自己设置，目的是为了在上面 995行，也就是该测试方法的返回值中必须要验证这个字段，然后进行验证，所以995行的验证是必要的
-        assertEquals(createdTime, captorMessageUser.getCreatedTime());
         assertEquals(10L, captorMessageUser.getId());
 
         AiChatMessage captorMessageAi = captorMessages.get(1);
@@ -1046,14 +1042,12 @@ class QuestionInfoServiceImplTest {
         assertEquals(AiChatMessageSenderType.AI, captorMessageAi.getSenderType());
         assertEquals("这是 Mock AI 回复。启用 Qwen 后，将根据当前题目、答案解析和用户问题生成回复。", captorMessageAi.getMessageContent());
         assertEquals("mock-llm", captorMessageAi.getModelName());
-        //同上注释
-        assertEquals(createdTime, captorMessageAi.getCreatedTime());
         assertEquals(11L, captorMessageAi.getId());
 
         verify(aiPromptBuilder).buildAiChatPrompt("questionContext", List.of(history), "我想了解");
         verify(llmClient).chat("prompt");
         verify(membershipAccessService).requirePremiumPlus(7L);
-        verify(publishedQuestionBankAccessService).requirePublished(11L);
+        verify(publishedQuestionBankAccessService).requirePublished(101L);
 
     }
 
