@@ -51,13 +51,14 @@ jobs:
           docker build --target admin -t "${REGISTRY_IMAGE}:admin-${IMAGE_TAG}" .
           docker build --target nginx --build-arg VITE_TURNSTILE_SITE_KEY="${SITE_KEY}" -t "${REGISTRY_IMAGE}:nginx-${IMAGE_TAG}" .
 
-      - name: Initiate the smoke test (Optional)
+      - name: Smoke Test
         run: |
-          docker compose --env-file docker/smoke.env up -d --wait --wait-timeout 300 
-          curl -fsS http://localhost:80/ | grep -q 'id="root"'
-          curl -fsS http://localhost:81/ | grep -q 'id="app"'
-          curl -sS http://localhost:80/api/app/user/info | jq -e '.code == 501'
-          curl -sS http://localhost:81/api/admin/auth/me | jq -e '.code == 1001'
+          docker network inspect homework-edge >/dev/null 2>&1 || docker network create homework-edge
+          docker compose --env-file docker/smoke.env up -d --wait --wait-timeout 300
+          curl -fsS http://127.0.0.1:18080/ | grep -q 'id="root"'
+          curl -fsS http://127.0.0.1:18081/ | grep -q 'id="app"'
+          curl -fsS http://127.0.0.1:18080/api/app/user/info | jq -e '.code == 501'
+          curl -fsS http://127.0.0.1:18081/api/admin/auth/me | jq -e '.code == 1001'
         #--env-file docker/somke.env 指定冒烟测试使用的环境变量文件
         #最长等待300秒，如果超时或启动失败，该命令就会返回非零退出码
         #-q 表示静默匹配，只通过退出码表示匹配结果
